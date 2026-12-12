@@ -3,15 +3,28 @@ from pathlib import Path
 
 import gradio as gr
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from google import genai
 from google.genai import types
 
 client = genai.Client()
 
-# Keep Google's downloaded verification HTML file in the same folder as app.py.
+BASE_DIR = Path(__file__).resolve().parent
 VERIFY_FILENAME = "google4411919e2e1b2fae.html"
-VERIFY_FILE = Path(__file__).resolve().parent / VERIFY_FILENAME
+VERIFY_FILE = BASE_DIR / VERIFY_FILENAME
+SITE_URL = "https://sansgpt.onrender.com"
+
+SITEMAP_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>{SITE_URL}/</loc></url>
+</urlset>
+"""
+
+ROBOTS_TXT = f"""User-agent: *
+Allow: /
+
+Sitemap: {SITE_URL}/sitemap.xml
+"""
 
 
 def respond(message, history):
@@ -41,27 +54,48 @@ def respond(message, history):
     return response.text
 
 
-demo = gr.ChatInterface(
-    fn=respond,
-    title="sansGPT",
-    description="Your personal AI assistant powered by Gemini.",
-)
+SEO_HEAD = """
+<meta name="description" content="Meet sansGPT, your personal AI assistant powered by Gemini. Ask questions, get help, and explore ideas.">
+<meta name="robots" content="index, follow">
+<meta property="og:title" content="sansGPT - Your Personal AI Assistant">
+<meta property="og:description" content="Your personal AI assistant powered by Gemini.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sansgpt.onrender.com/">
+"""
 
-# Add the Google verification endpoint before mounting Gradio.
+with gr.Blocks(
+    title="sansGPT - Your Personal AI Assistant",
+    head=SEO_HEAD,
+) as demo:
+    gr.ChatInterface(
+        fn=respond,
+        title="sansGPT",
+        description="Your personal AI assistant powered by Gemini.",
+    )
+
 app = FastAPI()
 
 
 @app.get("/" + VERIFY_FILENAME)
 def google_site_verification():
     if not VERIFY_FILE.is_file():
-        return JSONResponse(
+        return PlainTextResponse(
+            f"Verification file missing: {VERIFY_FILENAME}",
             status_code=404,
-            content={"detail": f"{VERIFY_FILENAME} is not present beside app.py"},
         )
     return FileResponse(VERIFY_FILE, media_type="text/html")
 
 
-# Serve the Gradio chatbot at the website root.
+@app.get("/sitemap.xml")
+def sitemap():
+    return Response(content=SITEMAP_XML, media_type="application/xml")
+
+
+@app.get("/robots.txt")
+def robots():
+    return PlainTextResponse(ROBOTS_TXT, media_type="text/plain")
+
+
 app = gr.mount_gradio_app(app, demo, path="/")
 
 
